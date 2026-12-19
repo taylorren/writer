@@ -1,0 +1,484 @@
+import React, { useRef, useState, useEffect, useCallback } from 'react';
+import {
+  Bold,
+  Italic,
+  Heading2,
+  Quote,
+  Minus,
+  Search,
+  X,
+  Type,
+  Sparkles,
+  StickyNote,
+  Layers,
+  Save,
+  ListOrdered,
+} from 'lucide-react';
+import type { DocumentItem, DocumentStatus } from '../types';
+import { countWordsClient, estimateReadingMinutes, type ThemeTokens } from '../theme';
+import { extractEmbeddedNotes } from '../utils/ideaChecks';
+
+interface EditorPaneProps {
+  doc: DocumentItem | null;
+  onChangeDoc: (patch: Partial<Pick<DocumentItem, 'title' | 'content' | 'status'>>) => void;
+  onShowCards: () => void;
+  jumpSelection?: { docId: string; start: number; end: number; ts: number } | null;
+  saveStatus: 'saved' | 'saving' | 'unsaved' | 'error';
+  onSaveNow: () => void;
+  focusMode: boolean;
+  theme: ThemeTokens;
+}
+
+export const EditorPane: React.FC<EditorPaneProps> = ({
+  doc,
+  onChangeDoc,
+  onShowCards,
+  jumpSelection,
+  saveStatus,
+  onSaveNow,
+  focusMode,
+  theme,
+}) => {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>('md');
+  const [cjkIndent, setCjkIndent] = useState(false);
+  const [showParaNums, setShowParaNums] = useState(() => localStorage.getItem('inkwell_para_nums') !== 'false');
+  const [showFind, setShowFind] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+
+  useEffect(() => {
+    localStorage.setItem('inkwell_para_nums', String(showParaNums));
+  }, [showParaNums]);
+
+  const syncHeight = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(el.scrollHeight, 480)}px`;
+  }, []);
+
+  useEffect(() => {
+    syncHeight();
+  }, [doc?.id, doc?.content, fontSize, cjkIndent, showParaNums, syncHeight]);
+
+  useEffect(() => {
+    window.addEventListener('resize', syncHeight);
+    return () => window.removeEventListener('resize', syncHeight);
+  }, [syncHeight]);
+
+  useEffect(() => {
+    if (!jumpSelection || !doc || jumpSelection.docId !== doc.id) return;
+    const el = textareaRef.current;
+    const scroller = scrollerRef.current;
+    if (!el || !scroller) return;
+    requestAnimationFrame(() => {
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(jumpSelection.start, jumpSelection.end);
+
+      const lineIdx = doc.content.slice(0, jumpSelection.start).split('\n').length - 1;
+      const targetLineEl = mirrorRef.current?.children[lineIdx] as HTMLElement | undefined;
+      if (targetLineEl) {
+        const scrollerRect = scroller.getBoundingClientRect();
+        const lineRect = targetLineEl.getBoundingClientRect();
+        const targetTop = scroller.scrollTop + (lineRect.top - scrollerRect.top) - 120;
+        scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      } else {
+        const ratio = doc.content.length > 0 ? jumpSelection.start / doc.content.length : 0;
+        scroller.scrollTo({
+          top: Math.max(0, ratio * scroller.scrollHeight - 160),
+          behavior: 'smooth',
+        });
+      }
+    });
+  }, [jumpSelection, doc?.id]);
+
+  if (!doc) {
+    return (
+      <div className={`flex-1 flex flex-col items-center justify-center p-8 text-center ${theme.bgApp}`}>
+        <Sparkles className={`w-10 h-10 mb-3 opacity-30 ${theme.textMuted}`} />
+        <p className={`text-base font-medium ${theme.textSecondary}`}>请在左侧选择一个章节、场景或段落开始写作</p>
+        <p className={`text-sm mt-1 ${theme.textMuted}`}>也可以点击目录栏右上角新建内容。</p>
+      </div>
+    );
+  }
+
+  const wrapSelection = (before: string, after = '') => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = doc.content.slice(start, end);
+    const replacement = `${before}${selected || 'text'}${after}`;
+    const nextContent = doc.content.slice(0, start) + replacement + doc.content.slice(end);
+    onChangeDoc({ content: nextContent });
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorStart = start + before.length;
+      const cursorEnd = cursorStart + (selected ? selected.length : 4);
+      el.setSelectionRange(cursorStart, cursorEnd);
+    });
+  };
+
+  const insertAtLine = (prefix: string) => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const nextContent = doc.content.slice(0, start) + prefix + doc.content.slice(start);
+    onChangeDoc({ content: nextContent });
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length);
+    });
+  };
+
+  const handleReplaceAll = () => {
+    if (!findText) return;
+    const nextContent = doc.content.split(findText).join(replaceText);
+    onChangeDoc({ content: nextContent });
+  };
+
+  const words = countWordsClient(doc.content);
+  const chars = doc.content.length;
+  const readingMins = estimateReadingMinutes(doc.content);
+  const inlineNoteCount = extractEmbeddedNotes([doc]).length;
+  const matchCount = findText ? doc.content.split(findText).length - 1 : 0;
+
+  const saveLabel =
+    saveStatus === 'saving'
+      ? '保存中…'
+      : saveStatus === 'unsaved'
+      ? '已修改'
+      : saveStatus === 'error'
+      ? '保存失败'
+      : '已保存';
+
+  const saveBadgeCls =
+    saveStatus === 'unsaved'
+      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+      : saveStatus === 'error'
+      ? 'bg-red-500/15 text-red-600 dark:text-red-400'
+      : saveStatus === 'saving'
+      ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+      : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+
+  const fontSizeClass =
+    fontSize === 'sm'
+      ? 'text-[16px] leading-[1.55]'
+      : fontSize === 'lg'
+      ? 'text-[20.5px] leading-[1.65]'
+      : 'text-[18px] leading-[1.6]';
+
+  const hasBlankLineSpacing = /\n\n/.test(doc.content);
+
+  const toggleParagraphSpacing = () => {
+    const lines = doc.content.split('\n');
+    const next = hasBlankLineSpacing
+      ? lines.filter((l, i) => l.trim() !== '' || (i > 0 && lines[i - 1].trim() === '')).join('\n')
+      : lines
+          .map((l) => l.trimEnd())
+          .filter((l) => l.length > 0)
+          .join('\n\n');
+    onChangeDoc({ content: next });
+  };
+
+  return (
+    <main className={`flex-1 flex flex-col min-w-0 ${theme.bgApp}`}>
+      {/* Subtle formatting toolbar */}
+      {!focusMode && (
+        <div className={`px-4 py-1.5 border-b flex items-center justify-between gap-2 ${theme.border} ${theme.bgApp}`}>
+          <div className="flex items-center gap-0.5">
+            <button
+              onClick={onShowCards}
+              title="切换到写作卡片视图"
+              className={`px-2 py-1 mr-1 rounded text-[11px] font-medium flex items-center gap-1 ${theme.accentSoft} hover:opacity-90`}
+            >
+              <Layers className="w-3.5 h-3.5" /> 写作卡片
+            </button>
+            <button
+              onClick={() => wrapSelection('**', '**')}
+              title="加粗 (**text**)"
+              className={`p-1.5 rounded ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => wrapSelection('*', '*')}
+              title="斜体 (*text*)"
+              className={`p-1.5 rounded ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => insertAtLine('\n## ')}
+              title="小标题"
+              className={`p-1.5 rounded ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <Heading2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => insertAtLine('\n> ')}
+              title="引用"
+              className={`p-1.5 rounded ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <Quote className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => insertAtLine('\n\n* * *\n\n')}
+              title="插入分节符 (* * *)"
+              className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <Minus className="w-3.5 h-3.5" /> 分节符
+            </button>
+            <button
+              onClick={() => wrapSelection('「', '」')}
+              title="直角引号 (「」)"
+              className={`px-1.5 py-1 rounded text-[11px] font-medium ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              「」
+            </button>
+            <button
+              onClick={() => wrapSelection('[[note: ', ']]')}
+              title="插入文中批注 ([[note: …]])"
+              className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <StickyNote className="w-3.5 h-3.5" /> 批注
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setShowParaNums(!showParaNums)}
+              title="切换段落编号"
+              className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 ${
+                showParaNums ? theme.accentSoft : `${theme.bgHover} ${theme.textSecondary}`
+              }`}
+            >
+              <ListOrdered className="w-3.5 h-3.5" /> 段号
+            </button>
+            <button
+              onClick={toggleParagraphSpacing}
+              title={hasBlankLineSpacing ? '收紧段间距（单换行）' : '拉开段间距（段间空行）'}
+              className={`px-2 py-1 rounded text-[11px] font-medium ${
+                hasBlankLineSpacing ? theme.accentSoft : `${theme.bgHover} ${theme.textSecondary}`
+              }`}
+            >
+              段距
+            </button>
+            <button
+              onClick={() => setCjkIndent(!cjkIndent)}
+              title="切换段首两字缩进"
+              className={`px-2 py-1 rounded text-[11px] font-medium ${
+                cjkIndent ? theme.accentSoft : `${theme.bgHover} ${theme.textSecondary}`
+              }`}
+            >
+              缩进
+            </button>
+            <button
+              onClick={() => setFontSize(fontSize === 'sm' ? 'md' : fontSize === 'md' ? 'lg' : 'sm')}
+              title="切换字号大小"
+              className={`px-2 py-1 rounded text-xs flex items-center gap-1 ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <Type className="w-3.5 h-3.5" />
+              <span className="text-[10px]">{fontSize === 'sm' ? '小' : fontSize === 'lg' ? '大' : '中'}</span>
+            </button>
+            <button
+              onClick={() => setShowFind(!showFind)}
+              title="查找与替换"
+              className={`p-1.5 rounded ${showFind ? theme.accentSoft : `${theme.bgHover} ${theme.textSecondary}`}`}
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
+
+            <span className={`mx-1 h-3.5 w-px ${theme.border} bg-current opacity-20`} />
+
+            <button
+              onClick={onSaveNow}
+              title="立即保存 (Ctrl+S)"
+              className={`p-1.5 rounded transition ${
+                saveStatus === 'unsaved' || saveStatus === 'error'
+                  ? theme.accent
+                  : `${theme.bgHover} ${theme.textSecondary}`
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+            </button>
+            <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${saveBadgeCls}`}>
+              {saveLabel}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Find & Replace bar */}
+      {showFind && !focusMode && (
+        <div className={`px-4 py-2 border-b flex flex-wrap items-center gap-2 ${theme.bgPanel} ${theme.border}`}>
+          <input
+            value={findText}
+            onChange={(e) => setFindText(e.target.value)}
+            placeholder="查找…"
+            className={`px-2.5 py-1 rounded border text-xs outline-none w-44 ${theme.inputBg} ${theme.border} ${theme.textPrimary}`}
+          />
+          <input
+            value={replaceText}
+            onChange={(e) => setReplaceText(e.target.value)}
+            placeholder="替换为…"
+            className={`px-2.5 py-1 rounded border text-xs outline-none w-44 ${theme.inputBg} ${theme.border} ${theme.textPrimary}`}
+          />
+          <button
+            onClick={handleReplaceAll}
+            disabled={!findText}
+            className={`px-2.5 py-1 rounded text-xs font-medium disabled:opacity-40 ${theme.accent}`}
+          >
+            全部替换
+          </button>
+          {findText && (
+            <span className={`text-xs ${theme.textMuted}`}>找到 {matchCount} 处</span>
+          )}
+          <button onClick={() => setShowFind(false)} className={`ml-auto p-1 rounded ${theme.bgHover} ${theme.textMuted}`}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Centered Editorial Writing Canvas */}
+      <div ref={scrollerRef} className="flex-1 overflow-y-auto px-6 sm:px-12 py-8 sm:py-12">
+        <div className="max-w-3xl mx-auto flex flex-col min-h-full">
+          <div className="flex items-center justify-between gap-3 mb-2">
+            <div className="flex items-center gap-2">
+              <span className={`text-[11px] uppercase tracking-widest font-semibold ${theme.textMuted}`}>
+                {doc.kind === 'chapter'
+                  ? '章节'
+                  : doc.kind === 'scene'
+                  ? '场景'
+                  : doc.kind === 'section'
+                  ? '段落'
+                  : '随手笔记'}
+              </span>
+              {inlineNoteCount > 0 && (
+                <span className={`text-[10px] px-2 py-0.5 rounded-full ${theme.accentSoft}`}>
+                  {inlineNoteCount} 条文中批注
+                </span>
+              )}
+            </div>
+
+            {!focusMode && (
+              <select
+                value={doc.status}
+                onChange={(e) => onChangeDoc({ status: e.target.value as DocumentStatus })}
+                className={`text-[11px] font-medium px-2 py-0.5 rounded-full border outline-none cursor-pointer ${theme.bgPanel} ${theme.border} ${theme.textSecondary}`}
+              >
+                <option value="draft">草稿</option>
+                <option value="revising">修改中</option>
+                <option value="final">定稿</option>
+              </select>
+            )}
+          </div>
+          <input
+            value={doc.title}
+            onChange={(e) => onChangeDoc({ title: e.target.value })}
+            placeholder="无标题…"
+            className={`w-full bg-transparent border-none outline-none font-editorial text-2xl sm:text-3xl font-semibold mb-6 ${theme.textPrimary}`}
+          />
+
+          <div className={`relative w-full flex-1 ${showParaNums ? 'pl-10' : ''}`}>
+            <div
+              ref={mirrorRef}
+              aria-hidden="true"
+              className={`pointer-events-none select-none absolute inset-0 ${
+                showParaNums ? 'pl-10' : ''
+              } font-editorial tracking-[0.01em] ${cjkIndent ? 'indent-[2em]' : ''} ${fontSizeClass}`}
+            >
+              {(() => {
+                let paraCounter = 0;
+                const noteRegex = /(\[\[(?:note|注)\s*[:：][\s\S]*?\]\]|<!--[\s\S]*?-->)/gi;
+
+                return doc.content.split('\n').map((line, idx) => {
+                  const isNonEmpty = line.trim().length > 0;
+                  if (isNonEmpty) paraCounter += 1;
+
+                  const parts = line ? line.split(noteRegex) : [''];
+                  const hasNote = parts.length > 1;
+
+                  return (
+                    <div key={idx} className="relative">
+                      {showParaNums && isNonEmpty && (
+                        <span
+                          className={`absolute -left-10 top-[0.28em] w-8 text-right text-[13px] leading-none font-mono-code tabular-nums indent-0 ${
+                            hasNote ? 'text-amber-600 dark:text-amber-400 font-semibold opacity-90' : `opacity-55 ${theme.textMuted}`
+                          }`}
+                        >
+                          {paraCounter}
+                        </span>
+                      )}
+                      <span className="whitespace-pre-wrap break-words">
+                        {line.length === 0 ? (
+                          <span className="invisible">{'\u200b'}</span>
+                        ) : (
+                          parts.map((part, pIdx) => {
+                            const isNotePart =
+                              /^\[\[(?:note|注)\s*[:：][\s\S]*?\]\]$/i.test(part) ||
+                              /^<!--[\s\S]*?-->$/.test(part);
+                            if (isNotePart) {
+                              return (
+                                <mark
+                                  key={pIdx}
+                                  className="text-transparent bg-amber-400/25 dark:bg-amber-400/20 rounded-xs ring-1 ring-amber-500/40"
+                                >
+                                  {part}
+                                </mark>
+                              );
+                            }
+                            return (
+                              <span key={pIdx} className="invisible">
+                                {part}
+                              </span>
+                            );
+                          })
+                        )}
+                      </span>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            <textarea
+              ref={textareaRef}
+              value={doc.content}
+              onChange={(e) => onChangeDoc({ content: e.target.value })}
+              placeholder={
+                doc.kind === 'chapter'
+                  ? '可在此写章节题记或导语，或在左侧目录选择具体场景开始写作…'
+                  : '从这里开始落笔…（可用 [[note: …]] 在文中随时插入批注）'
+              }
+              spellCheck
+              className={`relative w-full min-h-[480px] overflow-hidden bg-transparent border-none outline-none resize-none font-editorial tracking-[0.01em] ${
+                cjkIndent ? 'indent-[2em]' : ''
+              } ${fontSizeClass} ${theme.textPrimary} placeholder:opacity-35`}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Status Bar */}
+      <footer
+        className={`px-4 py-1.5 border-t flex items-center justify-between text-[11px] tabular-nums ${theme.border} ${theme.bgPanel} ${theme.textMuted}`}
+      >
+        <div className="flex items-center gap-4">
+          <span>{words.toLocaleString()} 字</span>
+          <span>{chars.toLocaleString()} 字符</span>
+          <span>约 {readingMins} 分钟阅读</span>
+        </div>
+        {doc.target_words > 0 && (
+          <div>
+            本篇目标：{words.toLocaleString()} / {doc.target_words.toLocaleString()} (
+            {Math.min(100, Math.round((words / doc.target_words) * 100))}%)
+          </div>
+        )}
+      </footer>
+    </main>
+  );
+};

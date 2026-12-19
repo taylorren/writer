@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+dist/
+.pnpm-store/
+
+# Local user data, SQLite DB, progress logs & uploaded images (PRIVATE)
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Environment & logs
+.env
+.env.*
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
