@@ -28,24 +28,6 @@ function getEntityImageMeta(entity: StoryEntity): { imageUrl: string; imageName:
   }
 }
 
-const IGNORE_TAGS = new Set([
-  'ai构想',
-  'outline.xlsx',
-  '第一部',
-  '第二部',
-  '第三部',
-  '灵感',
-  '塔罗牌',
-  '双向交错',
-  '制度',
-  '主线',
-  '身份',
-  '命案',
-  '犯人',
-  '狱方',
-  '主角',
-]);
-
 function extractEntityKeywords(entity: StoryEntity): string[] {
   const clean = entity.name.replace(/^【[^】]+】\s*/g, '').trim();
   const candidates = new Set<string>();
@@ -66,15 +48,6 @@ function extractEntityKeywords(entity: StoryEntity): string[] {
     const inner = pr.slice(1, -1).trim();
     if (inner.length >= 2 && !inner.includes('张') && !inner.includes('排') && !inner.includes('列')) {
       candidates.add(inner);
-    }
-  }
-
-  if (entity.tags) {
-    for (const rawTag of entity.tags.split(/[,，]/)) {
-      const t = rawTag.trim();
-      if (t.length >= 2 && !IGNORE_TAGS.has(t.toLowerCase())) {
-        candidates.add(t);
-      }
     }
   }
 

@@ -108,7 +108,7 @@ export const api = {
       category?: EntityCategory;
       name?: string;
       summary?: string;
-      details?: Record<string, string>;
+      details?: Record<string, unknown>;
       tags?: string;
     }
   ) =>

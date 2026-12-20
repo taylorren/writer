@@ -16,11 +16,14 @@ import {
   Copy,
   ArrowUp,
   ArrowDown,
+  LayoutGrid,
+  Share2,
 } from 'lucide-react';
 import type { DocumentItem, EntityCategory, Project, StoryEntity } from '../types';
 import type { ThemeTokens } from '../theme';
 import { checkEntityUsage } from '../utils/ideaChecks';
 import { api } from '../api';
+import { CharacterRelationMap } from './CharacterRelationMap';
 
 interface StoryBibleViewProps {
   project: Project;
@@ -41,7 +44,7 @@ interface StoryBibleViewProps {
       category?: EntityCategory;
       name?: string;
       summary?: string;
-      details?: Record<string, string>;
+      details?: Record<string, unknown>;
       tags?: string;
     }
   ) => Promise<void>;
@@ -102,13 +105,22 @@ const DEFAULT_FIELDS: Record<EntityCategory, string[]> = {
   thread: ['status', 'clues'],
 };
 
-function parseDetails(json: string): Record<string, string> {
+function parseDetailsRaw(json: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(json || '{}');
-    return typeof parsed === 'object' && parsed !== null ? parsed : {};
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
+}
+
+function parseDetails(json: string): Record<string, string> {
+  const raw = parseDetailsRaw(json);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string') out[k] = v;
+  }
+  return out;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -151,8 +163,10 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
   const tabs = project.type === 'article' ? ARTICLE_TABS : NOVEL_TABS;
   const activeCat = tabs.some((t) => t.id === rawActiveCat) ? rawActiveCat : tabs[0].id;
   const [search, setSearch] = useState('');
+  const [charView, setCharView] = useState<'cards' | 'graph'>('cards');
   const [creatingNew, setCreatingNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingRawExtras, setEditingRawExtras] = useState<Record<string, unknown>>({});
   const [draftName, setDraftName] = useState('');
   const [draftSummary, setDraftSummary] = useState('');
   const [draftTags, setDraftTags] = useState('');
@@ -220,7 +234,14 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
     setDraftName(entity.name);
     setDraftSummary(entity.summary);
     setDraftTags(entity.tags);
-    const parsed = parseDetails(entity.details_json);
+    const raw = parseDetailsRaw(entity.details_json);
+    const extras: Record<string, unknown> = {};
+    const parsed: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string') parsed[k] = v;
+      else extras[k] = v;
+    }
+    setEditingRawExtras(extras);
     for (const key of DEFAULT_FIELDS[entity.category] || []) {
       if (!(key in parsed)) parsed[key] = '';
     }
@@ -232,7 +253,7 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
       name: draftName,
       summary: draftSummary,
       tags: draftTags,
-      details: draftDetails,
+      details: { ...editingRawExtras, ...draftDetails },
     });
     setEditingId(null);
   };
@@ -279,19 +300,53 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
             })}
           </div>
 
-          <div className="relative">
-            <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索条目…"
-              className={`pl-8 pr-3 py-1.5 rounded-lg border text-xs outline-none w-56 ${theme.inputBg} ${theme.border} ${theme.textPrimary}`}
-            />
+          <div className="flex items-center gap-2">
+            {activeCat === 'character' && (
+              <div className={`flex items-center gap-0.5 p-1 rounded-lg border ${theme.bgPanel} ${theme.border}`}>
+                <button
+                  onClick={() => setCharView('cards')}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
+                    charView === 'cards' ? theme.accentSoft : `${theme.textSecondary} ${theme.bgHover}`
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> 卡片
+                </button>
+                <button
+                  onClick={() => setCharView('graph')}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
+                    charView === 'graph' ? theme.accentSoft : `${theme.textSecondary} ${theme.bgHover}`
+                  }`}
+                >
+                  <Share2 className="w-3.5 h-3.5" /> 关系图
+                </button>
+              </div>
+            )}
+
+            <div className="relative">
+              <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜索条目…"
+                className={`pl-8 pr-3 py-1.5 rounded-lg border text-xs outline-none w-52 ${theme.inputBg} ${theme.border} ${theme.textPrimary}`}
+              />
+            </div>
           </div>
         </div>
 
-        {/* Cards Grid */}
-        {filtered.length === 0 && !creatingNew ? (
+        {/* Character Relationship Graph View */}
+        {activeCat === 'character' && charView === 'graph' ? (
+          <CharacterRelationMap
+            characters={filtered}
+            onUpdateCharacter={(id, data) => onUpdateEntity(id, data)}
+            onJumpToEdit={(entity) => {
+              setCharView('cards');
+              startEdit(entity);
+            }}
+            theme={theme}
+          />
+        ) : /* Cards Grid */
+        filtered.length === 0 && !creatingNew ? (
           <div className={`rounded-2xl border border-dashed p-12 text-center ${theme.border}`}>
             <p className={`text-sm font-medium ${theme.textSecondary}`}>此分类下暂无条目。</p>
             <button
@@ -340,7 +395,7 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
 
                 <div className="space-y-2">
                   {Object.entries(draftDetails)
-                    .filter(([key]) => key !== 'image' && key !== 'imageName')
+                    .filter(([key]) => key !== 'image' && key !== 'imageName' && key !== 'group' && key !== 'relations')
                     .map(([key, val]) => (
                       <div key={key}>
                         <label className={`block text-[11px] uppercase tracking-wider font-semibold mb-0.5 ${theme.textMuted}`}>
@@ -465,7 +520,7 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
 
                     <div className="space-y-2">
                       {Object.entries(draftDetails)
-                        .filter(([key]) => key !== 'image' && key !== 'imageName')
+                        .filter(([key]) => key !== 'image' && key !== 'imageName' && key !== 'group' && key !== 'relations')
                         .map(([key, val]) => (
                           <div key={key}>
                             <label className={`block text-[11px] uppercase tracking-wider font-semibold mb-0.5 ${theme.textMuted}`}>
@@ -642,7 +697,7 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
 
                     <dl className="space-y-1.5">
                       {Object.entries(details)
-                        .filter(([k, v]) => k !== 'image' && k !== 'imageName' && v && v.trim())
+                        .filter(([k, v]) => k !== 'image' && k !== 'imageName' && k !== 'group' && k !== 'relations' && v && v.trim())
                         .map(([k, v]) => (
                           <div key={k} className="text-xs">
                             <span className={`font-semibold ${theme.textMuted}`}>{FIELD_LABELS[k] || k}：</span>

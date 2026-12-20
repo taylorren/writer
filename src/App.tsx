@@ -124,8 +124,8 @@ export const App: React.FC = () => {
         ? preferredId
         : localStorage.getItem('inkwell_project_id') &&
           list.some((p) => p.id === localStorage.getItem('inkwell_project_id'))
-        ? (localStorage.getItem('inkwell_project_id') as string)
-        : list[0]?.id;
+          ? (localStorage.getItem('inkwell_project_id') as string)
+          : list[0]?.id;
 
     if (targetId) {
       await loadWorkspace(targetId);
@@ -305,8 +305,8 @@ export const App: React.FC = () => {
       kind === 'chapter'
         ? '新章节分组'
         : kind === 'note'
-        ? '随手笔记'
-        : '新片段';
+          ? '随手笔记'
+          : '新片段';
 
     const created = await api.createDocument(activeProject.id, {
       parent_id: parentId,
@@ -373,7 +373,7 @@ export const App: React.FC = () => {
       category?: EntityCategory;
       name?: string;
       summary?: string;
-      details?: Record<string, string>;
+      details?: Record<string, unknown>;
       tags?: string;
     }
   ) => {
@@ -481,9 +481,8 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setQuickType('novel')}
-                  className={`p-3 rounded-xl border text-left text-xs transition ${
-                    quickType === 'novel' ? `${theme.accentSoft} border-current font-semibold` : `${theme.border} ${theme.bgHover}`
-                  }`}
+                  className={`p-3 rounded-xl border text-left text-xs transition ${quickType === 'novel' ? `${theme.accentSoft} border-current font-semibold` : `${theme.border} ${theme.bgHover}`
+                    }`}
                 >
                   小说 / 长篇
                   <span className={`block text-[11px] font-normal mt-0.5 ${theme.textMuted}`}>分章、场景与设定集</span>
@@ -491,9 +490,8 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setQuickType('article')}
-                  className={`p-3 rounded-xl border text-left text-xs transition ${
-                    quickType === 'article' ? `${theme.accentSoft} border-current font-semibold` : `${theme.border} ${theme.bgHover}`
-                  }`}
+                  className={`p-3 rounded-xl border text-left text-xs transition ${quickType === 'article' ? `${theme.accentSoft} border-current font-semibold` : `${theme.border} ${theme.bgHover}`
+                    }`}
                 >
                   文章 / 随笔
                   <span className={`block text-[11px] font-normal mt-0.5 ${theme.textMuted}`}>分段、论点与资料库</span>

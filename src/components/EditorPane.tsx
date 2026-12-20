@@ -13,10 +13,13 @@ import {
   Layers,
   Save,
   ListOrdered,
+  Eye,
+  PenLine,
 } from 'lucide-react';
 import type { DocumentItem, DocumentStatus } from '../types';
 import { countWordsClient, estimateReadingMinutes, type ThemeTokens } from '../theme';
 import { extractEmbeddedNotes } from '../utils/ideaChecks';
+import { MarkdownPreview } from './MarkdownPreview';
 
 interface EditorPaneProps {
   doc: DocumentItem | null;
@@ -45,6 +48,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>('md');
   const [cjkIndent, setCjkIndent] = useState(false);
   const [showParaNums, setShowParaNums] = useState(() => localStorage.getItem('inkwell_para_nums') !== 'false');
+  const [previewMode, setPreviewMode] = useState(() => localStorage.getItem('inkwell_preview_mode') === 'true');
   const [showFind, setShowFind] = useState(false);
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
@@ -52,6 +56,10 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   useEffect(() => {
     localStorage.setItem('inkwell_para_nums', String(showParaNums));
   }, [showParaNums]);
+
+  useEffect(() => {
+    localStorage.setItem('inkwell_preview_mode', String(previewMode));
+  }, [previewMode]);
 
   const syncHeight = useCallback(() => {
     const el = textareaRef.current;
@@ -62,7 +70,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
   useEffect(() => {
     syncHeight();
-  }, [doc?.id, doc?.content, fontSize, cjkIndent, showParaNums, syncHeight]);
+  }, [doc?.id, doc?.content, fontSize, cjkIndent, showParaNums, previewMode, syncHeight]);
 
   useEffect(() => {
     window.addEventListener('resize', syncHeight);
@@ -71,6 +79,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
   useEffect(() => {
     if (!jumpSelection || !doc || jumpSelection.docId !== doc.id) return;
+    if (previewMode) setPreviewMode(false);
     const el = textareaRef.current;
     const scroller = scrollerRef.current;
     if (!el || !scroller) return;
@@ -250,6 +259,16 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
           <div className="flex items-center gap-1">
             <button
+              onClick={() => setPreviewMode(!previewMode)}
+              title={previewMode ? '切换回编辑模式' : '预览 Markdown 渲染效果（含脚注）'}
+              className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 ${
+                previewMode ? theme.accent : `${theme.bgHover} ${theme.textSecondary}`
+              }`}
+            >
+              {previewMode ? <PenLine className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              {previewMode ? '编辑' : '预览'}
+            </button>
+            <button
               onClick={() => setShowParaNums(!showParaNums)}
               title="切换段落编号"
               className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 ${
@@ -383,6 +402,15 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
             className={`w-full bg-transparent border-none outline-none font-editorial text-2xl sm:text-3xl font-semibold mb-6 ${theme.textPrimary}`}
           />
 
+          {previewMode ? (
+            <MarkdownPreview
+              content={doc.content}
+              theme={theme}
+              fontSizeClass={fontSizeClass}
+              cjkIndent={cjkIndent}
+              showParaNums={showParaNums}
+            />
+          ) : (
           <div className={`relative w-full flex-1 ${showParaNums ? 'pl-10' : ''}`}>
             <div
               ref={mirrorRef}
@@ -393,22 +421,21 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
             >
               {(() => {
                 let paraCounter = 0;
-                const noteRegex = /(\[\[(?:note|注)\s*[:：][\s\S]*?\]\]|<!--[\s\S]*?-->)/gi;
+                const tokenRegex = /(\[\[(?:note|注)\s*[:：][\s\S]*?\]\]|<!--[\s\S]*?-->|\[\^[^\]\s]+\](?!:))/gi;
+                const footnoteDefRegex = /^(\s*\[\^[^\]\s]+\]:)(.*)$/;
 
                 return doc.content.split('\n').map((line, idx) => {
                   const isNonEmpty = line.trim().length > 0;
                   if (isNonEmpty) paraCounter += 1;
 
-                  const parts = line ? line.split(noteRegex) : [''];
-                  const hasNote = parts.length > 1;
+                  const defMatch = line.match(footnoteDefRegex);
+                  const parts = line && !defMatch ? line.split(tokenRegex) : [''];
 
                   return (
                     <div key={idx} className="relative">
                       {showParaNums && isNonEmpty && (
                         <span
-                          className={`absolute -left-10 top-[0.28em] w-8 text-right text-[13px] leading-none font-mono-code tabular-nums indent-0 ${
-                            hasNote ? 'text-amber-600 dark:text-amber-400 font-semibold opacity-90' : `opacity-55 ${theme.textMuted}`
-                          }`}
+                          className={`absolute -left-10 top-[0.28em] w-8 text-right text-[13px] leading-none font-mono-code tabular-nums indent-0 opacity-55 ${theme.textMuted}`}
                         >
                           {paraCounter}
                         </span>
@@ -416,16 +443,36 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
                       <span className="whitespace-pre-wrap break-words">
                         {line.length === 0 ? (
                           <span className="invisible">{'\u200b'}</span>
+                        ) : defMatch ? (
+                          <>
+                            <mark className="text-transparent bg-sky-400/25 dark:bg-sky-400/20 rounded-xs ring-1 ring-sky-500/40">
+                              {defMatch[1]}
+                            </mark>
+                            <mark className="text-transparent bg-sky-400/10 dark:bg-sky-400/10 rounded-xs">
+                              {defMatch[2]}
+                            </mark>
+                          </>
                         ) : (
                           parts.map((part, pIdx) => {
                             const isNotePart =
                               /^\[\[(?:note|注)\s*[:：][\s\S]*?\]\]$/i.test(part) ||
                               /^<!--[\s\S]*?-->$/.test(part);
+                            const isFootnoteRef = /^\[\^[^\]\s]+\]$/.test(part);
                             if (isNotePart) {
                               return (
                                 <mark
                                   key={pIdx}
                                   className="text-transparent bg-amber-400/25 dark:bg-amber-400/20 rounded-xs ring-1 ring-amber-500/40"
+                                >
+                                  {part}
+                                </mark>
+                              );
+                            }
+                            if (isFootnoteRef) {
+                              return (
+                                <mark
+                                  key={pIdx}
+                                  className="text-transparent bg-sky-400/25 dark:bg-sky-400/20 rounded-xs ring-1 ring-sky-500/40"
                                 >
                                   {part}
                                 </mark>
@@ -460,6 +507,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
               } ${fontSizeClass} ${theme.textPrimary} placeholder:opacity-35`}
             />
           </div>
+          )}
         </div>
       </div>
 
