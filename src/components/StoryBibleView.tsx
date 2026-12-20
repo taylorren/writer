@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Users,
   MapPin,
@@ -163,7 +163,13 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
   const tabs = project.type === 'article' ? ARTICLE_TABS : NOVEL_TABS;
   const activeCat = tabs.some((t) => t.id === rawActiveCat) ? rawActiveCat : tabs[0].id;
   const [search, setSearch] = useState('');
-  const [charView, setCharView] = useState<'cards' | 'graph'>('cards');
+  const [charView, setCharView] = useState<'cards' | 'graph'>(() =>
+    localStorage.getItem('inkwell_char_view') === 'graph' ? 'graph' : 'cards'
+  );
+
+  useEffect(() => {
+    localStorage.setItem('inkwell_char_view', charView);
+  }, [charView]);
   const [creatingNew, setCreatingNew] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingRawExtras, setEditingRawExtras] = useState<Record<string, unknown>>({});

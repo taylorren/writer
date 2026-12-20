@@ -45,13 +45,19 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
-  const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>('md');
-  const [cjkIndent, setCjkIndent] = useState(false);
+  const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>(() => {
+    const saved = localStorage.getItem('inkwell_font_size');
+    return saved === 'sm' || saved === 'lg' ? saved : 'md';
+  });
   const [showParaNums, setShowParaNums] = useState(() => localStorage.getItem('inkwell_para_nums') !== 'false');
   const [previewMode, setPreviewMode] = useState(() => localStorage.getItem('inkwell_preview_mode') === 'true');
   const [showFind, setShowFind] = useState(false);
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
+
+  useEffect(() => {
+    localStorage.setItem('inkwell_font_size', fontSize);
+  }, [fontSize]);
 
   useEffect(() => {
     localStorage.setItem('inkwell_para_nums', String(showParaNums));
@@ -70,7 +76,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
   useEffect(() => {
     syncHeight();
-  }, [doc?.id, doc?.content, fontSize, cjkIndent, showParaNums, previewMode, syncHeight]);
+  }, [doc?.id, doc?.content, fontSize, showParaNums, previewMode, syncHeight]);
 
   useEffect(() => {
     window.addEventListener('resize', syncHeight);
@@ -175,12 +181,42 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
 
   const fontSizeClass =
     fontSize === 'sm'
-      ? 'text-[16px] leading-[1.55]'
+      ? 'text-[18px] leading-[1.55]'
       : fontSize === 'lg'
-      ? 'text-[20.5px] leading-[1.65]'
-      : 'text-[18px] leading-[1.6]';
+      ? 'text-[24px] leading-[1.65]'
+      : 'text-[20px] leading-[1.6]';
 
   const hasBlankLineSpacing = /\n\n/.test(doc.content);
+
+  const isIndentableLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return false;
+    if (/^#{1,6}\s/.test(trimmed)) return false;
+    if (/^>\s?/.test(trimmed)) return false;
+    if (/^(?:\*\s*\*\s*\*|-{3,}|_{3,})$/.test(trimmed)) return false;
+    if (/^\[\^[^\]\s]+\]:/.test(trimmed)) return false;
+    if (/^\[\[(?:note|注)\s*[:：][\s\S]*?\]\]$/i.test(trimmed)) return false;
+    if (/^<!--[\s\S]*?-->$/.test(trimmed)) return false;
+    return true;
+  };
+
+  const hasCjkIndent = doc.content
+    .split('\n')
+    .some((line) => isIndentableLine(line) && line.startsWith('\u3000\u3000'));
+
+  const toggleCjkIndent = () => {
+    const lines = doc.content.split('\n');
+    const next = lines
+      .map((line) => {
+        if (!isIndentableLine(line)) return line;
+        if (hasCjkIndent) {
+          return line.replace(/^\u3000{2}/, '');
+        }
+        return `\u3000\u3000${line.replace(/^\u3000+/, '')}`;
+      })
+      .join('\n');
+    onChangeDoc({ content: next });
+  };
 
   const toggleParagraphSpacing = () => {
     const lines = doc.content.split('\n');
@@ -287,10 +323,10 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
               段距
             </button>
             <button
-              onClick={() => setCjkIndent(!cjkIndent)}
-              title="切换段首两字缩进"
+              onClick={toggleCjkIndent}
+              title={hasCjkIndent ? '取消所有段落首行缩进（删除　　）' : '所有正文段落首行缩进两字（插入　　）'}
               className={`px-2 py-1 rounded text-[11px] font-medium ${
-                cjkIndent ? theme.accentSoft : `${theme.bgHover} ${theme.textSecondary}`
+                hasCjkIndent ? theme.accentSoft : `${theme.bgHover} ${theme.textSecondary}`
               }`}
             >
               缩进
@@ -407,7 +443,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
               content={doc.content}
               theme={theme}
               fontSizeClass={fontSizeClass}
-              cjkIndent={cjkIndent}
+              cjkIndent={false}
               showParaNums={showParaNums}
             />
           ) : (
@@ -417,7 +453,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
               aria-hidden="true"
               className={`pointer-events-none select-none absolute inset-0 ${
                 showParaNums ? 'pl-10' : ''
-              } font-editorial tracking-[0.01em] ${cjkIndent ? 'indent-[2em]' : ''} ${fontSizeClass}`}
+              } font-editorial tracking-[0.01em] ${fontSizeClass}`}
             >
               {(() => {
                 let paraCounter = 0;
@@ -502,9 +538,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
                   : '从这里开始落笔…（可用 [[note: …]] 在文中随时插入批注）'
               }
               spellCheck
-              className={`relative w-full min-h-[480px] overflow-hidden bg-transparent border-none outline-none resize-none font-editorial tracking-[0.01em] ${
-                cjkIndent ? 'indent-[2em]' : ''
-              } ${fontSizeClass} ${theme.textPrimary} placeholder:opacity-35`}
+              className={`relative w-full min-h-[480px] overflow-hidden bg-transparent border-none outline-none resize-none font-editorial tracking-[0.01em] ${fontSizeClass} ${theme.textPrimary} placeholder:opacity-35`}
             />
           </div>
           )}

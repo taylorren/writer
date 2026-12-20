@@ -53,8 +53,8 @@ export const App: React.FC = () => {
     return saved === 'sepia' || saved === 'ink' ? saved : 'paper';
   });
   const [focusMode, setFocusMode] = useState(false);
-  const [showLeft, setShowLeft] = useState(true);
-  const [showRight, setShowRight] = useState(true);
+  const [showLeft, setShowLeft] = useState(() => localStorage.getItem('inkwell_show_left') !== 'false');
+  const [showRight, setShowRight] = useState(() => localStorage.getItem('inkwell_show_right') !== 'false');
   const [rightTab, setRightTab] = useState<'ref' | 'checks'>('ref');
   const [checksRunAt, setChecksRunAt] = useState<number | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
@@ -91,6 +91,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('inkwell_bible_cat', bibleCategory);
   }, [bibleCategory]);
+
+  useEffect(() => {
+    localStorage.setItem('inkwell_show_left', String(showLeft));
+  }, [showLeft]);
+
+  useEffect(() => {
+    localStorage.setItem('inkwell_show_right', String(showRight));
+  }, [showRight]);
 
   const loadWorkspace = useCallback(async (projectId: string) => {
     const ws = await api.getWorkspace(projectId);
