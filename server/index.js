@@ -493,6 +493,14 @@ app.get('/api/projects/:id/export', (req, res) => {
   res.send(lines.join('\n'));
 });
 
+const distDir = path.resolve(__dirname, '..', 'dist');
+if (process.env.SERVE_STATIC === 'true' && fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get(/^(?!\/api(?:\/|$)|\/uploads(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Inkwell Studio API listening on http://0.0.0.0:${PORT} (DB: ${dbPath})`);
+  console.log(`Inkwell Studio listening on http://0.0.0.0:${PORT} (DB: ${dbPath})`);
 });

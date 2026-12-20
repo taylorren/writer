@@ -8,6 +8,7 @@
     "dev:api": "node --watch server/index.js",
     "dev:web": "vite",
     "build": "vite build",
+    "start": "SERVE_STATIC=true PORT=5180 node server/index.js",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "check:novel": "node scripts/check-novel.mjs"
