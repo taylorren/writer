@@ -23,7 +23,30 @@ import { extractEmbeddedNotes } from '../utils/ideaChecks';
 import { MarkdownPreview } from './MarkdownPreview';
 import { ImageInsertPopover } from './ImageInsertPopover';
 
-const savedScrollPositions = new Map<string, number>();
+const SCROLL_STORAGE_KEY = 'inkwell_scroll_positions';
+const CARET_STORAGE_KEY = 'inkwell_caret_positions';
+
+function readNumberMap(key: string): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeNumberMap(key: string, map: Record<string, number>) {
+  try {
+    localStorage.setItem(key, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+const savedScrollPositions = readNumberMap(SCROLL_STORAGE_KEY);
+const savedCaretPositions = readNumberMap(CARET_STORAGE_KEY);
 
 interface EditorPaneProps {
   doc: DocumentItem | null;
@@ -63,21 +86,53 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; caretStart: number; caretEnd: number } | null>(null);
   const [imagePicker, setImagePicker] = useState<{ x: number; y: number; caretStart: number; caretEnd: number } | null>(null);
 
+  const scrollPersistTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || !doc) return;
     if (jumpSelection && jumpSelection.docId === doc.id) return;
-    const saved = savedScrollPositions.get(doc.id);
-    if (typeof saved === 'number') {
+    const saved = savedScrollPositions[doc.id];
+    const savedCaret = savedCaretPositions[doc.id];
+
+    const applyRestore = () => {
+      if (scrollerRef.current && typeof saved === 'number') {
+        scrollerRef.current.scrollTop = saved;
+      }
+      if (!previewMode && textareaRef.current && typeof savedCaret === 'number') {
+        const clamped = Math.min(savedCaret, doc.content.length);
+        textareaRef.current.setSelectionRange(clamped, clamped);
+      }
+    };
+
+    if (typeof saved === 'number' || typeof savedCaret === 'number') {
       requestAnimationFrame(() => {
-        if (scrollerRef.current) scrollerRef.current.scrollTop = saved;
+        applyRestore();
+        requestAnimationFrame(applyRestore);
       });
+      // Re-apply once more after layout/images settle on initial reload
+      const t = window.setTimeout(applyRestore, 180);
+      return () => window.clearTimeout(t);
     }
   }, [doc?.id, previewMode]);
 
   const handleScrollerScroll = useCallback(() => {
     if (doc && scrollerRef.current) {
-      savedScrollPositions.set(doc.id, scrollerRef.current.scrollTop);
+      savedScrollPositions[doc.id] = scrollerRef.current.scrollTop;
+      if (scrollPersistTimerRef.current !== null) {
+        window.clearTimeout(scrollPersistTimerRef.current);
+      }
+      scrollPersistTimerRef.current = window.setTimeout(() => {
+        writeNumberMap(SCROLL_STORAGE_KEY, savedScrollPositions);
+        scrollPersistTimerRef.current = null;
+      }, 150);
+    }
+  }, [doc?.id]);
+
+  const saveCaretPosition = useCallback(() => {
+    if (doc && textareaRef.current) {
+      savedCaretPositions[doc.id] = textareaRef.current.selectionStart ?? 0;
+      writeNumberMap(CARET_STORAGE_KEY, savedCaretPositions);
     }
   }, [doc?.id]);
 
@@ -605,7 +660,13 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
             <textarea
               ref={textareaRef}
               value={doc.content}
-              onChange={(e) => onChangeDoc({ content: e.target.value })}
+              onChange={(e) => {
+                onChangeDoc({ content: e.target.value });
+                saveCaretPosition();
+              }}
+              onClick={saveCaretPosition}
+              onKeyUp={saveCaretPosition}
+              onBlur={saveCaretPosition}
               placeholder={
                 doc.kind === 'chapter'
                   ? '可在此写章节题记或导语，或在左侧目录选择具体场景开始写作…'
