@@ -1,10 +1,19 @@
 import type { DocumentItem, StoryEntity } from '../types';
 
+export interface EntityAppearance {
+  docId: string;
+  docTitle: string;
+  status?: '已写透' | '铺垫' | '提及';
+  note?: string;
+}
+
 export interface EntityCheckResult {
   mentionCount: number;
+  appearances: EntityAppearance[];
   isUnused: boolean;
   needsDetails: boolean;
   needsAttention: boolean;
+  isWikiCompiled: boolean;
 }
 
 export interface EmbeddedNoteItem {
@@ -54,19 +63,57 @@ function extractEntityKeywords(entity: StoryEntity): string[] {
   return Array.from(candidates);
 }
 
+function getCompiledAppearances(entity: StoryEntity): EntityAppearance[] | null {
+  try {
+    const parsed = JSON.parse(entity.details_json || '{}');
+    if (Array.isArray(parsed?.appearances)) {
+      return parsed.appearances.filter(
+        (item: unknown): item is EntityAppearance =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as EntityAppearance).docId === 'string' &&
+          typeof (item as EntityAppearance).docTitle === 'string'
+      );
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Checks whether a Story Bible entry / idea appears in any manuscript document
- * (by entry name/aliases/tags in title/synopsis/content, or by Markdown image reference `![...](...)`).
+ * Checks whether a Story Bible entry / idea appears in any manuscript document.
+ * Prefers LLM-compiled `details_json.appearances` (via `/writer-wiki-sync`) when present;
+ * falls back to name/alias/image matching otherwise.
  */
 export function checkEntityUsage(entity: StoryEntity, documents: DocumentItem[]): EntityCheckResult {
+  const manuscriptDocs = documents.filter((d) => d.kind !== 'note');
+  const compiled = getCompiledAppearances(entity);
+
+  if (compiled !== null) {
+    const validDocIds = new Set(manuscriptDocs.map((d) => d.id));
+    const filtered = compiled.filter((a) => validDocIds.has(a.docId));
+    const uniqueDocs = new Set(filtered.map((a) => a.docId));
+    const mentionCount = uniqueDocs.size;
+    const isUnused = mentionCount === 0;
+    const needsDetails = !entity.summary.trim();
+    return {
+      mentionCount,
+      appearances: filtered,
+      isUnused,
+      needsDetails,
+      needsAttention: isUnused || needsDetails,
+      isWikiCompiled: true,
+    };
+  }
+
   const keywords = extractEntityKeywords(entity).map((k) => k.toLowerCase());
   const meta = getEntityImageMeta(entity);
   const imageUrl = meta.imageUrl.toLowerCase();
   const imageName = meta.imageName.toLowerCase();
   const imageFilename = imageUrl ? imageUrl.split('/').pop() || '' : '';
-  const manuscriptDocs = documents.filter((d) => d.kind !== 'note');
 
-  let mentionCount = 0;
+  const matchedAppearances: EntityAppearance[] = [];
 
   for (const doc of manuscriptDocs) {
     const haystack = `${doc.title}\n${doc.synopsis}\n${doc.content}`.toLowerCase();
@@ -87,15 +134,23 @@ export function checkEntityUsage(entity: StoryEntity, documents: DocumentItem[])
     }
 
     if (matchedByName || matchedByImage) {
-      mentionCount += 1;
+      matchedAppearances.push({ docId: doc.id, docTitle: doc.title });
     }
   }
 
+  const mentionCount = matchedAppearances.length;
   const isUnused = mentionCount === 0;
   const needsDetails = !entity.summary.trim();
   const needsAttention = isUnused || needsDetails;
 
-  return { mentionCount, isUnused, needsDetails, needsAttention };
+  return {
+    mentionCount,
+    appearances: matchedAppearances,
+    isUnused,
+    needsDetails,
+    needsAttention,
+    isWikiCompiled: false,
+  };
 }
 
 /**

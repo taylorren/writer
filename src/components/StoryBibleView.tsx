@@ -18,12 +18,14 @@ import {
   ArrowDown,
   LayoutGrid,
   Share2,
+  BookOpen,
 } from 'lucide-react';
 import type { DocumentItem, EntityCategory, Project, StoryEntity } from '../types';
 import type { ThemeTokens } from '../theme';
 import { checkEntityUsage } from '../utils/ideaChecks';
 import { api } from '../api';
 import { CharacterRelationMap } from './CharacterRelationMap';
+import { StoryBibleWikiView } from './StoryBibleWikiView';
 
 interface StoryBibleViewProps {
   project: Project;
@@ -50,6 +52,7 @@ interface StoryBibleViewProps {
   ) => Promise<void>;
   onDeleteEntity: (id: string) => Promise<void>;
   onMoveEntity: (id: string, direction: 'up' | 'down') => Promise<void>;
+  onOpenDoc: (docId: string) => void;
   theme: ThemeTokens;
 }
 
@@ -158,14 +161,18 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
   onUpdateEntity,
   onDeleteEntity,
   onMoveEntity,
+  onOpenDoc,
   theme,
 }) => {
   const tabs = project.type === 'article' ? ARTICLE_TABS : NOVEL_TABS;
   const activeCat = tabs.some((t) => t.id === rawActiveCat) ? rawActiveCat : tabs[0].id;
   const [search, setSearch] = useState('');
-  const [charView, setCharView] = useState<'cards' | 'graph'>(() =>
-    localStorage.getItem('inkwell_char_view') === 'graph' ? 'graph' : 'cards'
-  );
+  const [charView, setCharView] = useState<'wiki' | 'cards' | 'graph'>(() => {
+    const saved = localStorage.getItem('inkwell_char_view');
+    if (saved === 'cards' || saved === 'graph' || saved === 'wiki') return saved;
+    return 'wiki';
+  });
+  const [selectedWikiId, setSelectedWikiId] = useState<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem('inkwell_char_view', charView);
@@ -307,16 +314,26 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {activeCat === 'character' && (
-              <div className={`flex items-center gap-0.5 p-1 rounded-lg border ${theme.bgPanel} ${theme.border}`}>
-                <button
-                  onClick={() => setCharView('cards')}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
-                    charView === 'cards' ? theme.accentSoft : `${theme.textSecondary} ${theme.bgHover}`
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" /> 卡片
-                </button>
+            <div className={`flex items-center gap-0.5 p-1 rounded-lg border ${theme.bgPanel} ${theme.border}`}>
+              <button
+                onClick={() => setCharView('wiki')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
+                  charView === 'wiki' || (charView === 'graph' && activeCat !== 'character')
+                    ? theme.accentSoft
+                    : `${theme.textSecondary} ${theme.bgHover}`
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" /> Wiki
+              </button>
+              <button
+                onClick={() => setCharView('cards')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
+                  charView === 'cards' ? theme.accentSoft : `${theme.textSecondary} ${theme.bgHover}`
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" /> 卡片
+              </button>
+              {activeCat === 'character' && (
                 <button
                   onClick={() => setCharView('graph')}
                   className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition ${
@@ -325,8 +342,8 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
                 >
                   <Share2 className="w-3.5 h-3.5" /> 关系图
                 </button>
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="relative">
               <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
@@ -349,6 +366,35 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
               setCharView('cards');
               startEdit(entity);
             }}
+            theme={theme}
+          />
+        ) : (charView === 'wiki' || (charView === 'graph' && activeCat !== 'character')) && !creatingNew && !editingId ? (
+          <StoryBibleWikiView
+            entities={filtered}
+            allEntities={entities}
+            documents={documents}
+            fieldLabels={FIELD_LABELS}
+            canReorder={activeCat === 'thread' && !search.trim()}
+            copiedId={copiedId}
+            onCopyImage={(entityId, name, url) => {
+              copyText(`![${name}](${url})`);
+              setCopiedId(entityId);
+              setTimeout(() => setCopiedId((prev) => (prev === entityId ? null : prev)), 1800);
+            }}
+            onEdit={(entity) => {
+              setCharView('cards');
+              startEdit(entity);
+            }}
+            onDelete={onDeleteEntity}
+            onMove={onMoveEntity}
+            onOpenDoc={onOpenDoc}
+            onSelectCrossEntity={(cat, id) => {
+              setActiveCat(cat);
+              setSelectedWikiId(id);
+              setSearch('');
+            }}
+            selectedId={selectedWikiId}
+            onSelectId={setSelectedWikiId}
             theme={theme}
           />
         ) : /* Cards Grid */
@@ -616,8 +662,13 @@ export const StoryBibleView: React.FC<StoryBibleViewProps> = ({
                                 尚未写入正文
                               </span>
                             ) : (
-                              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                                出现于 {check.mentionCount} 场
+                              <span
+                                title={check.appearances
+                                  .map((a) => `${a.docTitle}${a.status ? ` [${a.status}]` : ''}${a.note ? `：${a.note}` : ''}`)
+                                  .join('\n')}
+                                className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 cursor-help"
+                              >
+                                出现于 {check.mentionCount} 场{check.isWikiCompiled ? ' ✓' : ''}
                               </span>
                             )}
                             {check.needsDetails && (

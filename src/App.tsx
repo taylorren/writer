@@ -643,6 +643,10 @@ export const App: React.FC = () => {
               onUpdateEntity={handleUpdateEntity}
               onDeleteEntity={handleDeleteEntity}
               onMoveEntity={handleMoveEntity}
+              onOpenDoc={(docId) => {
+                setActiveDocId(docId);
+                setViewMode('write');
+              }}
               theme={theme}
             />
           )}
