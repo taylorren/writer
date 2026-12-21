@@ -20,6 +20,7 @@ const DEF_REGEX = /^\s*\[\^([^\]\s]+)\]:\s*(.*)$/;
 const HR_REGEX = /^\s*(?:\*\s*\*\s*\*|-{3,}|_{3,})\s*$/;
 const HEADING_REGEX = /^(#{1,3})\s+(.*)$/;
 const QUOTE_REGEX = /^>\s?(.*)$/;
+const IMAGE_LINE_REGEX = /^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*$/;
 
 function renderInline(
   text: string,
@@ -29,7 +30,7 @@ function renderInline(
   keyPrefix: string
 ): React.ReactNode[] {
   const tokenRegex =
-    /(\[\[(?:note|注)\s*[:：][\s\S]*?\]\]|<!--[\s\S]*?-->|\[\^[^\]\s]+\]|\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/gi;
+    /(!\[[^\]]*\]\([^)\s]+\)|\[\[(?:note|注)\s*[:：][\s\S]*?\]\]|<!--[\s\S]*?-->|\[\^[^\]\s]+\]|\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/gi;
 
   const parts = text.split(tokenRegex);
   const nodes: React.ReactNode[] = [];
@@ -37,6 +38,21 @@ function renderInline(
   parts.forEach((part, idx) => {
     if (!part) return;
     const key = `${keyPrefix}-${idx}`;
+
+    // Inline image: ![alt](url)
+    const imgMatch = part.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (imgMatch) {
+      nodes.push(
+        <img
+          key={key}
+          src={imgMatch[2]}
+          alt={imgMatch[1]}
+          loading="lazy"
+          className={`inline-block align-middle max-h-64 max-w-full rounded-lg border my-1 ${theme.border}`}
+        />
+      );
+      return;
+    }
 
     // Editorial note: [[note: ...]] / [[注: ...]] / <!-- ... -->
     if (/^\[\[(?:note|注)\s*[:：][\s\S]*?\]\]$/i.test(part) || /^<!--[\s\S]*?-->$/.test(part)) {
@@ -165,6 +181,33 @@ export const MarkdownPreview: React.FC<Props> = ({
                   * * *
                 </div>
               </div>
+            );
+          }
+
+          // Standalone image: ![alt](url)
+          const imgLineMatch = rawLine.match(IMAGE_LINE_REGEX);
+          if (imgLineMatch) {
+            return (
+              <figure key={idx} className="relative my-4 flex flex-col items-center">
+                {showParaNums && (
+                  <span
+                    className={`absolute -left-10 top-2 w-8 text-right text-[13px] leading-none font-mono-code tabular-nums opacity-40 ${theme.textMuted}`}
+                  >
+                    {pNum}
+                  </span>
+                )}
+                <img
+                  src={imgLineMatch[2]}
+                  alt={imgLineMatch[1]}
+                  loading="lazy"
+                  className={`max-h-[420px] max-w-full rounded-xl border shadow-sm ${theme.border}`}
+                />
+                {imgLineMatch[1] && (
+                  <figcaption className={`mt-1.5 text-xs ${theme.textMuted}`}>
+                    {imgLineMatch[1]}
+                  </figcaption>
+                )}
+              </figure>
             );
           }
 
