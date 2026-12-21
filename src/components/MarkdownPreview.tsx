@@ -42,13 +42,18 @@ function renderInline(
     // Inline image: ![alt](url)
     const imgMatch = part.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
     if (imgMatch) {
+      const alt = imgMatch[1];
+      const src = imgMatch[2].replace(/#(?:reversed|逆位)$/i, '');
+      const isReversed = /逆位/.test(alt) || /#(?:reversed|逆位)$/i.test(imgMatch[2]);
       nodes.push(
         <img
           key={key}
-          src={imgMatch[2]}
-          alt={imgMatch[1]}
+          src={src}
+          alt={alt}
           loading="lazy"
-          className={`inline-block align-middle max-h-64 max-w-full rounded-lg border my-1 ${theme.border}`}
+          className={`inline-block align-middle max-h-64 max-w-full rounded-lg border my-1 ${
+            isReversed ? 'rotate-180' : ''
+          } ${theme.border}`}
         />
       );
       return;
@@ -187,6 +192,9 @@ export const MarkdownPreview: React.FC<Props> = ({
           // Standalone image: ![alt](url)
           const imgLineMatch = rawLine.match(IMAGE_LINE_REGEX);
           if (imgLineMatch) {
+            const alt = imgLineMatch[1];
+            const src = imgLineMatch[2].replace(/#(?:reversed|逆位)$/i, '');
+            const isReversed = /逆位/.test(alt) || /#(?:reversed|逆位)$/i.test(imgLineMatch[2]);
             return (
               <figure key={idx} className="relative my-4 flex flex-col items-center">
                 {showParaNums && (
@@ -197,14 +205,21 @@ export const MarkdownPreview: React.FC<Props> = ({
                   </span>
                 )}
                 <img
-                  src={imgLineMatch[2]}
-                  alt={imgLineMatch[1]}
+                  src={src}
+                  alt={alt}
                   loading="lazy"
-                  className={`max-h-[420px] max-w-full rounded-xl border shadow-sm ${theme.border}`}
+                  className={`max-h-[420px] max-w-full rounded-xl border shadow-sm transition-transform ${
+                    isReversed ? 'rotate-180' : ''
+                  } ${theme.border}`}
                 />
-                {imgLineMatch[1] && (
-                  <figcaption className={`mt-1.5 text-xs ${theme.textMuted}`}>
-                    {imgLineMatch[1]}
+                {alt && (
+                  <figcaption className={`mt-1.5 text-xs flex items-center gap-1.5 ${theme.textMuted}`}>
+                    <span>{alt}</span>
+                    {isReversed && !alt.includes('逆位') && (
+                      <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300 text-[10px]">
+                        逆位
+                      </span>
+                    )}
                   </figcaption>
                 )}
               </figure>

@@ -607,6 +607,7 @@ export const App: React.FC = () => {
             ) : (
               <EditorPane
                 doc={activeDoc}
+                entities={entities}
                 onChangeDoc={(patch) => activeDoc && handleUpdateDoc(activeDoc.id, patch)}
                 onShowCards={() => setWriteSubView('cards')}
                 jumpSelection={jumpSelection}

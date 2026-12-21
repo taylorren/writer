@@ -15,14 +15,19 @@ import {
   ListOrdered,
   Eye,
   PenLine,
+  ImagePlus,
 } from 'lucide-react';
-import type { DocumentItem, DocumentStatus } from '../types';
+import type { DocumentItem, DocumentStatus, StoryEntity } from '../types';
 import { countWordsClient, estimateReadingMinutes, type ThemeTokens } from '../theme';
 import { extractEmbeddedNotes } from '../utils/ideaChecks';
 import { MarkdownPreview } from './MarkdownPreview';
+import { ImageInsertPopover } from './ImageInsertPopover';
+
+const savedScrollPositions = new Map<string, number>();
 
 interface EditorPaneProps {
   doc: DocumentItem | null;
+  entities?: StoryEntity[];
   onChangeDoc: (patch: Partial<Pick<DocumentItem, 'title' | 'content' | 'status'>>) => void;
   onShowCards: () => void;
   jumpSelection?: { docId: string; start: number; end: number; ts: number } | null;
@@ -34,6 +39,7 @@ interface EditorPaneProps {
 
 export const EditorPane: React.FC<EditorPaneProps> = ({
   doc,
+  entities = [],
   onChangeDoc,
   onShowCards,
   jumpSelection,
@@ -54,6 +60,45 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
   const [showFind, setShowFind] = useState(false);
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; caretStart: number; caretEnd: number } | null>(null);
+  const [imagePicker, setImagePicker] = useState<{ x: number; y: number; caretStart: number; caretEnd: number } | null>(null);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !doc) return;
+    if (jumpSelection && jumpSelection.docId === doc.id) return;
+    const saved = savedScrollPositions.get(doc.id);
+    if (typeof saved === 'number') {
+      requestAnimationFrame(() => {
+        if (scrollerRef.current) scrollerRef.current.scrollTop = saved;
+      });
+    }
+  }, [doc?.id, previewMode]);
+
+  const handleScrollerScroll = useCallback(() => {
+    if (doc && scrollerRef.current) {
+      savedScrollPositions.set(doc.id, scrollerRef.current.scrollTop);
+    }
+  }, [doc?.id]);
+
+  const insertAtCaret = (snippet: string, start: number, end: number) => {
+    if (!doc) return;
+    const before = doc.content.slice(0, start);
+    const after = doc.content.slice(end);
+    const needLeadingNewline = before.length > 0 && !before.endsWith('\n');
+    const needTrailingNewline = after.length > 0 && !after.startsWith('\n');
+    const finalSnippet = `${needLeadingNewline ? '\n' : ''}${snippet}${needTrailingNewline ? '\n' : ''}`;
+    const next = before + finalSnippet + after;
+    onChangeDoc({ content: next });
+    const nextCaret = before.length + finalSnippet.length;
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.focus({ preventScroll: true });
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
 
   useEffect(() => {
     localStorage.setItem('inkwell_font_size', fontSize);
@@ -291,6 +336,22 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
             >
               <StickyNote className="w-3.5 h-3.5" /> 批注
             </button>
+            <button
+              onClick={(e) => {
+                const el = textareaRef.current;
+                const rect = e.currentTarget.getBoundingClientRect();
+                setImagePicker({
+                  x: rect.left,
+                  y: rect.bottom + 6,
+                  caretStart: el?.selectionStart ?? doc.content.length,
+                  caretEnd: el?.selectionEnd ?? doc.content.length,
+                });
+              }}
+              title="搜索并插入塔罗牌 / 图片（支持正位/逆位）"
+              className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 ${theme.bgHover} ${theme.textSecondary}`}
+            >
+              <ImagePlus className="w-3.5 h-3.5" /> 图片
+            </button>
           </div>
 
           <div className="flex items-center gap-1">
@@ -399,7 +460,7 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
       )}
 
       {/* Centered Editorial Writing Canvas */}
-      <div ref={scrollerRef} className="flex-1 overflow-y-auto px-6 sm:px-12 py-8 sm:py-12">
+      <div ref={scrollerRef} onScroll={handleScrollerScroll} className="flex-1 overflow-y-auto px-6 sm:px-12 py-8 sm:py-12">
         <div className="max-w-3xl mx-auto flex flex-col min-h-full">
           <div className="flex items-center justify-between gap-3 mb-2">
             <div className="flex items-center gap-2">
@@ -447,7 +508,20 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
               showParaNums={showParaNums}
             />
           ) : (
-          <div className={`relative w-full flex-1 ${showParaNums ? 'pl-10' : ''}`}>
+          <div
+            className={`relative w-full flex-1 ${showParaNums ? 'pl-10' : ''}`}
+            onContextMenuCapture={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const el = textareaRef.current;
+              setContextMenu({
+                x: e.clientX,
+                y: e.clientY,
+                caretStart: el?.selectionStart ?? doc.content.length,
+                caretEnd: el?.selectionEnd ?? doc.content.length,
+              });
+            }}
+          >
             <div
               ref={mirrorRef}
               aria-hidden="true"
@@ -544,6 +618,60 @@ export const EditorPane: React.FC<EditorPaneProps> = ({
           )}
         </div>
       </div>
+
+      {/* Right-click context menu */}
+      {contextMenu && (
+        <div
+          className="fixed inset-0 z-50"
+          onMouseDown={() => setContextMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setContextMenu(null);
+          }}
+        >
+          <div
+            style={{
+              left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 200)),
+              top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 110)),
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            className={`fixed w-48 rounded-xl border shadow-xl p-1 ${theme.bgElevated} ${theme.border}`}
+          >
+            <button
+              onClick={() => {
+                const { x, y, caretStart, caretEnd } = contextMenu;
+                setContextMenu(null);
+                setImagePicker({ x, y, caretStart, caretEnd });
+              }}
+              className={`w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 ${theme.textPrimary} ${theme.bgHover}`}
+            >
+              <ImagePlus className="w-3.5 h-3.5" /> 插入图片 / 塔罗牌…
+            </button>
+            <button
+              onClick={() => {
+                const { caretStart, caretEnd } = contextMenu;
+                setContextMenu(null);
+                insertAtCaret('[[note: ]]', caretStart, caretEnd);
+              }}
+              className={`w-full text-left px-2.5 py-2 rounded-lg text-xs font-medium flex items-center gap-2 ${theme.textPrimary} ${theme.bgHover}`}
+            >
+              <StickyNote className="w-3.5 h-3.5" /> 插入批注 [[note: ]]
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Image / Tarot Picker */}
+      {imagePicker && (
+        <ImageInsertPopover
+          x={imagePicker.x}
+          y={imagePicker.y}
+          entities={entities}
+          onInsert={(md) => insertAtCaret(md, imagePicker.caretStart, imagePicker.caretEnd)}
+          onClose={() => setImagePicker(null)}
+          theme={theme}
+        />
+      )}
 
       {/* Bottom Status Bar */}
       <footer
