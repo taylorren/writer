@@ -9,6 +9,7 @@ import {
   FolderOpen,
   FileText,
   StickyNote,
+  Download,
 } from 'lucide-react';
 import type { DocumentItem, DocumentKind, Project } from '../types';
 import type { ThemeTokens } from '../theme';
@@ -23,6 +24,7 @@ interface BinderSidebarProps {
   onCreateDoc: (kind: DocumentKind, parentId?: string | null) => void;
   onDeleteDoc: (id: string) => void;
   onMoveDoc: (id: string, direction: 'up' | 'down') => void;
+  onOpenExportModal: () => void;
   todayWords: number;
   yesterdayWords: number;
   recentSessions: Array<{ date: string; words: number }>;
@@ -44,6 +46,7 @@ export const BinderSidebar: React.FC<BinderSidebarProps> = ({
   onCreateDoc,
   onDeleteDoc,
   onMoveDoc,
+  onOpenExportModal,
   todayWords,
   yesterdayWords,
   recentSessions,
@@ -190,11 +193,18 @@ export const BinderSidebar: React.FC<BinderSidebarProps> = ({
         <span className={`text-[11px] font-semibold uppercase tracking-wider ${theme.textMuted}`}>
           {project.type === 'novel' ? '写作区文档' : '文章段落'}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={onOpenExportModal}
+            title="选择全部或指定章节导出为 Markdown (.md) 或 PDF"
+            className={`px-2 py-0.5 rounded text-[11px] font-semibold flex items-center gap-1 shadow-xs ${theme.accent} hover:opacity-90 transition cursor-pointer`}
+          >
+            <Download className="w-3 h-3" /> 导出
+          </button>
           <button
             onClick={() => onCreateDoc(project.type === 'article' ? 'section' : 'scene', null)}
             title="随时新建一篇自由写作文档"
-            className={`px-2 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 ${theme.accentSoft} hover:opacity-90`}
+            className={`px-2 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 ${theme.accentSoft} hover:opacity-90 transition cursor-pointer`}
           >
             <Plus className="w-3 h-3" /> 新建片段
           </button>

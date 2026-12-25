@@ -446,6 +446,10 @@ app.get('/api/projects/:id/export', (req, res) => {
   const { id } = req.params;
   const format = req.query.format === 'json' ? 'json' : 'markdown';
   const includeNotes = req.query.includeNotes === 'true';
+  const docIdsParam = typeof req.query.docIds === 'string' ? req.query.docIds.trim() : '';
+  const selectedIds = docIdsParam
+    ? new Set(docIdsParam.split(',').map((s) => s.trim()).filter(Boolean))
+    : null;
 
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
   if (!project) return res.status(404).json({ error: 'Project not found.' });
@@ -472,7 +476,11 @@ app.get('/api/projects/:id/export', (req, res) => {
   if (project.synopsis) lines.push(`> ${project.synopsis}`, '');
 
   for (const doc of documents) {
-    if (doc.kind === 'note' && !includeNotes) continue;
+    if (selectedIds) {
+      if (!selectedIds.has(doc.id)) continue;
+    } else if (doc.kind === 'note' && !includeNotes) {
+      continue;
+    }
     const heading =
       doc.kind === 'chapter' || doc.kind === 'section'
         ? `## ${doc.title}`
@@ -487,9 +495,10 @@ app.get('/api/projects/:id/export', (req, res) => {
     }
   }
 
+  const selectedSuffix = selectedIds ? '-selected' : '';
   const suffix = includeNotes ? '-with-notes' : '';
   res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="${safeSlug}${suffix}.md"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${safeSlug}${selectedSuffix}${suffix}.md"`);
   res.send(lines.join('\n'));
 });
 

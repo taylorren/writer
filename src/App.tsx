@@ -22,6 +22,7 @@ import { InspectorPane } from './components/InspectorPane';
 import { NewProjectModal } from './components/NewProjectModal';
 import { QuickIdeaModal } from './components/QuickIdeaModal';
 import { ProjectSettingsModal } from './components/ProjectSettingsModal';
+import { ExportMarkdownModal } from './components/ExportMarkdownModal';
 
 export const App: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -63,6 +64,7 @@ export const App: React.FC = () => {
   const [quickCreating, setQuickCreating] = useState(false);
   const [quickIdeaOpen, setQuickIdeaOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
   const [writingDeckIds, setWritingDeckIds] = useState<string[]>([]);
   const [writeSubView, setWriteSubView] = useState<'editor' | 'cards'>('editor');
@@ -558,6 +560,7 @@ export const App: React.FC = () => {
               onCreateDoc={handleCreateDoc}
               onDeleteDoc={handleDeleteDoc}
               onMoveDoc={handleMoveDoc}
+              onOpenExportModal={() => setExportModalOpen(true)}
               todayWords={todayWords}
               yesterdayWords={yesterdayWords}
               recentSessions={recentSessions}
@@ -696,6 +699,15 @@ export const App: React.FC = () => {
             onClose={() => setSettingsOpen(false)}
             onUpdateProject={handleUpdateProject}
             onDeleteProject={handleDeleteProject}
+            theme={theme}
+          />
+          <ExportMarkdownModal
+            open={exportModalOpen}
+            project={activeProject}
+            documents={documents}
+            activeDocId={activeDocId}
+            onClose={() => setExportModalOpen(false)}
+            onFlushSave={flushSaveNow}
             theme={theme}
           />
         </>

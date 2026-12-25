@@ -126,8 +126,21 @@ export const api = {
       body: JSON.stringify({ items }),
     }),
 
-  exportUrl: (projectId: string, format: 'markdown' | 'json', includeNotes = false) =>
-    `/api/projects/${projectId}/export?format=${format}&includeNotes=${includeNotes}`,
+  exportUrl: (
+    projectId: string,
+    format: 'markdown' | 'json',
+    includeNotes = false,
+    docIds?: string[]
+  ) => {
+    const params = new URLSearchParams({
+      format,
+      includeNotes: String(includeNotes),
+    });
+    if (docIds && docIds.length > 0) {
+      params.set('docIds', docIds.join(','));
+    }
+    return `/api/projects/${projectId}/export?${params.toString()}`;
+  },
 
   uploadImage: async (file: File): Promise<{ url: string; originalName: string }> => {
     const dataUrl = await new Promise<string>((resolve, reject) => {
